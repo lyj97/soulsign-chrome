@@ -6,12 +6,35 @@ import Listener from "@/common/Listener";
 import {newNotification, withHost} from "@/common/chrome";
 import {sleep} from "@/common/utils";
 import {TASK_EXT, extTask} from "./utils";
+import config from "./config";
 
 const evt = new Listener();
 chrome.tabs.onUpdated.addListener(function (tabId, info) {
 	let event = new CustomEvent(tabId + ":" + info.status, {detail: info});
 	evt.dispatchEvent(event);
 });
+
+function taskCleanupTimeoutMs() {
+	return Math.max(1, Number(config.timeout) || 60) * 1e3 + 5e3;
+}
+
+function closeTabWithLog(tabId, reason, detail) {
+	if (tabId == null) return;
+	chrome.tabs.remove(tabId, function () {
+		let err = chrome.runtime && chrome.runtime.lastError;
+		if (err) console.warn("[Soulsign][tab] cleanup failed", reason, detail, err.message);
+		else console.log("[Soulsign][tab] cleanup", reason, detail);
+	});
+}
+
+function closeWindowWithLog(windowId, reason, detail) {
+	if (windowId == null) return;
+	chrome.windows.remove(windowId, function () {
+		let err = chrome.runtime && chrome.runtime.lastError;
+		if (err) console.warn("[Soulsign][window] cleanup failed", reason, detail, err.message);
+		else console.log("[Soulsign][window] cleanup", reason, detail);
+	});
+}
 
 function checkDomain(domains, url) {
 	let m = /https?:\/\/([^:\/]+)/.exec(url);
@@ -58,13 +81,15 @@ export function frameRunner(tabId, frameId, domains, url) {
 		},
 		waitLoaded(timeout = 10e3) {
 			return new Promise(function (resolve, reject) {
+				let timer;
 				function fn() {
+					if (timer) clearTimeout(timer);
 					resolve(true);
 					evt.removeEventListener(tabId + ":complete", fn);
 				}
 				evt.addEventListener(tabId + ":complete", fn);
 				if (timeout > 0)
-					setTimeout(function () {
+					timer = setTimeout(function () {
 						reject(`页面跳转超时>${timeout / 1e3}s`);
 						evt.removeEventListener(tabId + ":complete", fn);
 					}, timeout);
@@ -362,6 +387,23 @@ export default function (task) {
 						  }
 						: {state: "minimized", focused: false, type: "normal"},
 					function (w) {
+						let timeoutMs = taskCleanupTimeoutMs() + 5e3;
+						let settled = false;
+						let cleanupTimer = setTimeout(function () {
+							let msg = `[Soulsign][openWindow] cleanup timeout>${timeoutMs / 1e3}s`;
+							console.warn(msg, {task: task.name, windowId: w.id, url, timeoutMs});
+							closeWindowWithLog(w.id, "openWindow timeout", {task: task.name, url});
+							if (!settled) {
+								settled = true;
+								reject(msg);
+							}
+						}, timeoutMs);
+						function finish(handler, value) {
+							if (settled) return;
+							settled = true;
+							clearTimeout(cleanupTimer);
+							handler(value);
+						}
 						if (!dev)
 							chrome.windows.update(w.id, {
 								state: "minimized",
@@ -370,8 +412,13 @@ export default function (task) {
 							});
 						inject
 							.openTab(url, true, fn, preload, w.id)
-							.then(resolve, reject)
-							.finally(() => chrome.windows.remove(w.id));
+							.then(
+								(x) => finish(resolve, x),
+								(x) => finish(reject, x)
+							)
+							.finally(() =>
+								closeWindowWithLog(w.id, "openWindow finally", {task: task.name, url})
+							);
 					}
 				);
 			});
@@ -380,6 +427,23 @@ export default function (task) {
 			if (!checkDomain(domains, url)) return Promise.reject(`domain配置不正确`);
 			return new Promise(function (resolve, reject) {
 				chrome.tabs.create({url, active: dev, windowId}, function (tab) {
+					let timeoutMs = taskCleanupTimeoutMs();
+					let settled = false;
+					let cleanupTimer = setTimeout(function () {
+						let msg = `[Soulsign][openTab] cleanup timeout>${timeoutMs / 1e3}s`;
+						console.warn(msg, {task: task.name, tabId: tab.id, url, timeoutMs});
+						closeTabWithLog(tab.id, "openTab timeout", {task: task.name, url});
+						if (!settled) {
+							settled = true;
+							reject(msg);
+						}
+					}, timeoutMs);
+					function finish(handler, value) {
+						if (settled) return;
+						settled = true;
+						clearTimeout(cleanupTimer);
+						handler(value);
+					}
 					let pms = Promise.resolve();
 					if (preload) {
 						if (typeof preload === "function") preload = `(${preload})();`;
@@ -394,8 +458,11 @@ export default function (task) {
 						.then(() => frameRunner(tab.id, 0, domains, url))
 						.then((x) => x.waitLoaded().then(() => x))
 						.then(fn)
-						.then(resolve, reject)
-						.finally(() => chrome.tabs.remove(tab.id));
+						.then(
+							(x) => finish(resolve, x),
+							(x) => finish(reject, x)
+						)
+						.finally(() => closeTabWithLog(tab.id, "openTab finally", {task: task.name, url}));
 				});
 			});
 		},

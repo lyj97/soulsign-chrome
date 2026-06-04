@@ -3,6 +3,19 @@ import Axios from "axios";
 
 export const isFirefox = /firefox/i.test(navigator.userAgent);
 
+function cleanupTimeoutMs() {
+	return Math.max(1, Number(config.timeout) || 60) * 1e3 + 5e3;
+}
+
+function closeHelperTab(tabId, reason, detail) {
+	if (tabId == null) return;
+	chrome.tabs.remove(tabId, function () {
+		let err = chrome.runtime && chrome.runtime.lastError;
+		if (err) console.warn("[Soulsign][withHost] cleanup failed", reason, detail, err.message);
+		else console.log("[Soulsign][withHost] cleanup", reason, detail);
+	});
+}
+
 export function newNotification(title, opt) {
 	let {body, url} = Object.assign({}, opt);
 	if (body) title += "@" + body;
@@ -33,7 +46,9 @@ export function withHost(host, code) {
 	return new Promise((resolve, reject) => {
 		function exec(tab, fn) {
 			chrome.tabs.executeScript(tab.id, {code, runAt: "document_idle"}, function (result) {
-				resolve(result && result[0]);
+				let err = chrome.runtime && chrome.runtime.lastError;
+				if (err) reject(err.message);
+				else resolve(result && result[0]);
 				fn && fn();
 			});
 		}
@@ -47,12 +62,27 @@ export function withHost(host, code) {
 				}
 			}
 			chrome.tabs.create({url: `http://${host}/a.js`, active: false}, (tab) => {
-				chrome.tabs.onUpdated.addListener(function listener(tabId, info) {
+				let timeoutMs = cleanupTimeoutMs();
+				let settled = false;
+				let cleanupTimer;
+				function listener(tabId, info) {
+					if (settled) return;
 					if (tabId == tab.id && info.status == "complete") {
+						settled = true;
+						clearTimeout(cleanupTimer);
 						chrome.tabs.onUpdated.removeListener(listener);
-						exec(tab, () => chrome.tabs.remove(tab.id));
+						exec(tab, () => closeHelperTab(tab.id, "load complete", {host}));
 					}
-				});
+				}
+				cleanupTimer = setTimeout(function () {
+					let msg = `[Soulsign][withHost] load timeout>${timeoutMs / 1e3}s`;
+					console.warn(msg, {host, tabId: tab.id, timeoutMs});
+					settled = true;
+					chrome.tabs.onUpdated.removeListener(listener);
+					closeHelperTab(tab.id, "load timeout", {host});
+					reject(msg);
+				}, timeoutMs);
+				chrome.tabs.onUpdated.addListener(listener);
 			});
 		});
 	});

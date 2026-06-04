@@ -65,12 +65,12 @@
 					></mu-text-field>
 				</mu-col>
 				<mu-col span="3">
-					<mu-button @click="resetFilters" style="margin-top: 16px">重置过滤</mu-button>
+					<mu-button style="margin-top: 16px" @click="resetFilters">重置过滤</mu-button>
 				</mu-col>
 			</mu-row>
 
 			<!-- 统计信息 -->
-			<mu-card class="stats-card" v-if="stats">
+			<mu-card v-if="stats" class="stats-card">
 				<mu-card-title>统计概览</mu-card-title>
 				<mu-card-text>
 					<mu-row gutter>
@@ -143,7 +143,7 @@
 						</div>
 					</td>
 					<td>
-						<mu-button icon small @click="showDetails(row)" title="查看详情">
+						<mu-button icon small title="查看详情" @click="showDetails(row)">
 							<mu-icon value="info"></mu-icon>
 						</mu-button>
 					</td>
@@ -151,7 +151,7 @@
 			</mu-data-table>
 
 			<!-- 分页 -->
-			<div class="pagination" v-if="totalRecords > pageSize">
+			<div v-if="totalRecords > pageSize" class="pagination">
 				<mu-pagination
 					:total="totalRecords"
 					:current="currentPage"
@@ -164,11 +164,11 @@
 		<!-- 详情对话框 -->
 		<mu-dialog
 			:open="detailDialog"
-			@close="detailDialog = false"
 			title="历史记录详情"
 			scrollable
 			class="history-detail-dialog"
 			max-width="700px"
+			@close="detailDialog = false"
 		>
 			<div v-if="selectedRecord" class="history-detail-content">
 				<!-- 基本信息 -->
@@ -181,11 +181,15 @@
 						</div>
 						<div class="info-item">
 							<span class="info-label">操作类型：</span>
-							<span class="info-value">{{ selectedRecord.type === "run" ? "签到执行" : "登录检查" }}</span>
+							<span class="info-value">{{
+								selectedRecord.type === "run" ? "签到执行" : "登录检查"
+							}}</span>
 						</div>
 						<div class="info-item">
 							<span class="info-label">执行时间：</span>
-							<span class="info-value">{{ new Date(selectedRecord.timestamp).toLocaleString() }}</span>
+							<span class="info-value">{{
+								new Date(selectedRecord.timestamp).toLocaleString()
+							}}</span>
 						</div>
 						<div class="info-item">
 							<span class="info-label">执行状态：</span>
@@ -227,15 +231,17 @@
 				<!-- 执行参数 -->
 				<div v-if="selectedRecord.params" class="detail-section">
 					<h4 class="section-title">执行参数</h4>
-					<div class="content-box params-detail">{{ JSON.stringify(selectedRecord.params, null, 2) }}</div>
+					<div class="content-box params-detail">
+						{{ JSON.stringify(selectedRecord.params, null, 2) }}
+					</div>
 				</div>
 			</div>
 			<mu-button slot="actions" flat @click="detailDialog = false">关闭</mu-button>
 		</mu-dialog>
 
 		<!-- 设置对话框 -->
-		<mu-dialog :open="showSettings" @close="showSettings = false" title="历史记录设置">
-			<mu-form :model="settings" ref="settingsForm">
+		<mu-dialog :open="showSettings" title="历史记录设置" @close="showSettings = false">
+			<mu-form ref="settingsForm" :model="settings">
 				<mu-form-item label="启用历史记录" prop="enableLogging">
 					<mu-switch v-model="settings.enableLogging"></mu-switch>
 				</mu-form-item>
@@ -307,11 +313,6 @@ export default {
 			],
 		};
 	},
-	async created() {
-		await this.loadSettings();
-		await this.loadHistory();
-		await this.loadStats();
-	},
 	watch: {
 		filters: {
 			handler() {
@@ -325,6 +326,11 @@ export default {
 			},
 			deep: true,
 		},
+	},
+	async created() {
+		await this.loadSettings();
+		await this.loadHistory();
+		await this.loadStats();
 	},
 	beforeDestroy() {
 		if (this.filterTimer) {
@@ -665,7 +671,7 @@ export default {
 	.info-grid {
 		grid-template-columns: 1fr;
 	}
-	
+
 	.history-detail-dialog .mu-dialog {
 		max-width: 95vw !important;
 	}

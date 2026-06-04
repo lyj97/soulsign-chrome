@@ -243,19 +243,18 @@ export async function exportHistory(taskName = null) {
 	if (taskName) {
 		const history = await getTaskHistory(taskName);
 		return {[taskName]: history};
-	} else {
-		const storage = await localGet(null);
-		const exported = {};
-
-		for (const [key, value] of Object.entries(storage)) {
-			if (key.startsWith("history_") && Array.isArray(value)) {
-				const taskName = key.replace("history_", "").replace("_", "/");
-				exported[taskName] = value;
-			}
-		}
-
-		return exported;
 	}
+	const storage = await localGet(null);
+	const exported = {};
+
+	for (const [key, value] of Object.entries(storage)) {
+		if (key.startsWith("history_") && Array.isArray(value)) {
+			const taskName = key.replace("history_", "").replace("_", "/");
+			exported[taskName] = value;
+		}
+	}
+
+	return exported;
 }
 
 /**
